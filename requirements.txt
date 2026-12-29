@@ -6,7 +6,7 @@ langgraph==0.2.45
 slack-sdk==3.33.0
 google-api-python-client==2.149.0
 google-auth-httplib2==0.2.0
-google-auth-oauthlib==1.2.1
+google-auth-oauthlib==1.6.0
 python-dotenv==1.0.1
 alembic==1.14.0
 pydantic-settings==2.6.1
