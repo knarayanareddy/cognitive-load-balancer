@@ -1,6 +1,7 @@
-from fastapi import APIRouter, Depends
+from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy.orm import Session
 from typing import Optional
+import os
 import statistics
 from datetime import datetime
 
@@ -90,6 +91,8 @@ async def simulate_monday_morning(team_id: Optional[str] = "core-engineering-id"
     Simulates a heavy Monday morning load across all team members,
     triggering high meeting counts, overdue tasks, late messages, and bad sentiment.
     """
+    if os.getenv("CLB_ENV", "development").lower() == "production":
+        raise HTTPException(status_code=403, detail="Simulation is disabled in production")
     members = db.query(TeamMember).filter(TeamMember.team_id == team_id).all()
     if not members:
         return {"status": "error", "message": "No team members to simulate"}

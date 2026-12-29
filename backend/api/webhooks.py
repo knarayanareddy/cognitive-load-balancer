@@ -1,7 +1,9 @@
 from fastapi import APIRouter, WebSocket, WebSocketDisconnect
-from typing import Dict, List
+from typing import Dict, List, Optional
 import json
 import logging
+
+from backend.auth.auth import verify_ws_token
 
 router = APIRouter()
 
@@ -38,7 +40,10 @@ class ConnectionManager:
 manager = ConnectionManager()
 
 @router.websocket("/team/{team_id}")
-async def team_websocket(websocket: WebSocket, team_id: str):
+async def team_websocket(websocket: WebSocket, team_id: str, token: Optional[str] = None):
+    if not verify_ws_token(token):
+        await websocket.close(code=1008)
+        return
     await manager.connect(team_id, websocket)
     
     # Send an initial ping or acknowledgement

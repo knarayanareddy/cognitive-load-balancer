@@ -1,0 +1,4 @@
+# Optional local sentiment model (large download)
+-r requirements.txt
+transformers==4.46.3
+torch==2.5.1

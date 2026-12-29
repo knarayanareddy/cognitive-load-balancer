@@ -1,14 +1,26 @@
+import { getWebSocketUrl } from '@/lib/api';
+
 export class CognitiveLoadWebSocket {
   private ws: WebSocket | null = null;
 
-  connect(onMessage: (data: any) => void) {
-    this.ws = new WebSocket('ws://localhost:8000/ws');
+  connect(onMessage: (data: unknown) => void, teamId = 'core-engineering-id') {
+    this.disconnect();
+    this.ws = new WebSocket(getWebSocketUrl(teamId));
     this.ws.onmessage = (event) => {
-      onMessage(JSON.parse(event.data));
+      try {
+        onMessage(JSON.parse(event.data));
+      } catch (error) {
+        console.error('Ignoring invalid WebSocket message:', error);
+      }
     };
   }
 
   disconnect() {
-    this.ws?.close();
+    if (!this.ws) return;
+    this.ws.onmessage = null;
+    this.ws.onerror = null;
+    this.ws.onclose = null;
+    this.ws.close();
+    this.ws = null;
   }
 }

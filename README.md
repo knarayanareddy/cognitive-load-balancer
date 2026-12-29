@@ -81,8 +81,8 @@ graph TD
 ## 🚀 Setup Instructions
 
 ### Prerequisites
-*   Python 3.9+
-*   Node.js 18+
+*   Python 3.11+
+*   Node.js 22.12+
 *   Ollama (optional, for local LLMs)
 
 ### 1. Backend Setup
@@ -90,27 +90,36 @@ graph TD
 Clone and install dependencies inside a virtual environment:
 
 ```bash
-cd backend
 python3 -m venv .venv
 source .venv/bin/activate
 pip install -r requirements.txt
+# Optional local sentiment model (large download):
+# pip install -r requirements-ml.txt
 ```
 
-Set up your environment variables (`.env`):
+Set up your environment variables (`.env`; see `.env.example`):
 
 ```env
-# Credentials (Optional - Falls back to simulation mock telemetry and local LLM)
+CLB_ENV=development
+# Required when CLB_ENV=production. Use a long random token.
+CLB_API_TOKEN=change-me
+CORS_ORIGINS=http://localhost:3000,http://127.0.0.1:3000
+# AI providers are optional; the planner falls back to rules/local Ollama.
 ANTHROPIC_API_KEY=your_claude_api_key
-SLACK_BOT_TOKEN=xoxb-your-token
 OLLAMA_HOST=http://localhost:11434
 OLLAMA_MODEL=llama3.2-vision:latest
 ```
 
-Start the API server:
+Start the API server from the repository root:
 
 ```bash
 .venv/bin/uvicorn backend.main:app --port 8000 --reload
 ```
+
+When `CLB_API_TOKEN` is set, API requests and WebSocket connections must send
+`Authorization: Bearer <token>` (the dashboard uses `NEXT_PUBLIC_API_TOKEN`).
+When `CLB_ENV=production`, startup fails if `CLB_API_TOKEN` is missing and the
+simulation endpoint is disabled.
 
 ---
 
@@ -120,11 +129,16 @@ Install dependencies and run the Next.js dev server:
 
 ```bash
 cd frontend
-npm install
+cp .env.example .env.local   # adjust API URL/token if needed
+npm ci
 npm run dev
 ```
 
-The frontend dashboard will be available at `http://localhost:3000`.
+The frontend dashboard will be available at `http://localhost:3000`. Configure
+`NEXT_PUBLIC_API_BASE_URL`, optional `NEXT_PUBLIC_WS_BASE_URL`, and
+`NEXT_PUBLIC_API_TOKEN`. `NEXT_PUBLIC_*` values are visible to the browser, so
+use this token only for local/demo deployments; use a reverse proxy with real
+session auth for production.
 
 ---
 
@@ -154,3 +168,25 @@ python3 test_agent.py
 # Force local Ollama fallback execution by unsetting commercial keys
 env -u ANTHROPIC_API_KEY python3 test_agent.py
 ```
+
+Automated checks:
+
+```bash
+python -m compileall -q backend slack-bot
+python -m pytest -q
+cd frontend && npm run typecheck && npm run build
+```
+
+GitHub Actions runs the backend tests and frontend typecheck/build with
+SHA-pinned actions. Dependabot checks GitHub Actions, pip, and npm weekly.
+
+## Security notes
+
+- API token auth is enforced on all `/scores`, `/interventions`, `/team`, and
+  `/ws` routes when `CLB_API_TOKEN` is set; production startup requires it.
+- CORS uses explicit origins from `CORS_ORIGINS`; wildcard origins are rejected.
+- WebSocket clients must pass the token as `?token=...` when configured.
+- Do not commit `.env` files or API keys. The repository includes only placeholder
+  examples in `.env.example` files.
+- The dashboard is a demo/operator console. Put it behind an authenticated proxy
+  before exposing it to a network.

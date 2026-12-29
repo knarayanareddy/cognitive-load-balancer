@@ -1,7 +1,7 @@
 from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy.orm import Session
 from pydantic import BaseModel
-from typing import List, Optional
+from typing import List, Literal, Optional
 from datetime import datetime
 
 from backend.db.database import get_db
@@ -16,11 +16,12 @@ agent = InterventionAgent()
 
 class ExecuteInterventionRequest(BaseModel):
     person_id: str
-    mode: Optional[str] = "auto"
+    mode: Literal["auto", "manual"] = "auto"
+
 
 class TriggerInterventionRequest(BaseModel):
     user_id: str
-    action: str
+    action: Literal["focus_block", "slack_dnd", "decline_meetings", "manager_alert", "sprint_reduce"]
 
 @router.get("/")
 def list_interventions(user_id: Optional[str] = None, db: Session = Depends(get_db)):
@@ -189,12 +190,12 @@ async def trigger_manual_intervention(payload: TriggerInterventionRequest, db: S
     action_mapping = {
         "focus_block": "Manually added 120-minute Focus Block to Google Calendar",
         "slack_dnd": "Manually enabled Slack Do-Not-Disturb and paused notifications",
-        "decline_meetings": "Declinined non-critical meetings for the rest of the day",
+        "decline_meetings": "Declined non-critical meetings for the rest of the day",
         "manager_alert": "Dispatched urgent check-in alert to team manager",
-        "sprint_reduce": "Notified Product Manager to reduce sprint task allocations"
+        "sprint_reduce": "Notified Product Manager to reduce sprint task allocations",
     }
-    
-    action_text = action_mapping.get(payload.action, f"Triggered intervention: {payload.action}")
+
+    action_text = action_mapping[payload.action]
     
     # Save InterventionLog
     log = InterventionLog(

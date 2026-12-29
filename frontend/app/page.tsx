@@ -6,6 +6,7 @@ import {
   Flame, Sparkles, AlertTriangle, CheckCircle, RefreshCw, X, ShieldAlert, ArrowUpRight, ArrowDownRight, MoveRight
 } from 'lucide-react';
 import { HeatMap } from '@/components/HeatMap';
+import { apiFetch, getWebSocketUrl } from '@/lib/api';
 
 interface ComponentScores {
   temporal: number;
@@ -56,14 +57,16 @@ export default function Dashboard() {
   // Helper to fetch data initially and refresh logs
   const refreshData = async () => {
     try {
-      const res = await fetch('http://localhost:8000/team/overview');
+      const res = await apiFetch('/team/overview');
+      if (!res.ok) throw new Error(`Overview request failed: ${res.status}`);
       const data = await res.json();
-      setTeamMembers(data.team_members);
-      setAverageLoad(data.average_load);
-      setHighRiskUsers(data.high_risk_users);
+      setTeamMembers(data.team_members || []);
+      setAverageLoad(data.average_load || 0);
+      setHighRiskUsers(data.high_risk_users || []);
 
       // Fetch logs
-      const logRes = await fetch('http://localhost:8000/interventions/');
+      const logRes = await apiFetch('/interventions/');
+      if (!logRes.ok) throw new Error(`Interventions request failed: ${logRes.status}`);
       const logData = await logRes.json();
       setLogs(logData.interventions || []);
     } catch (err) {
@@ -75,29 +78,38 @@ export default function Dashboard() {
     refreshData();
 
     // Establish dynamic WebSocket connection
-    let socket: WebSocket;
+    let socket: WebSocket | undefined;
+    let reconnectTimer: ReturnType<typeof setTimeout> | undefined;
+    let disposed = false;
     const connectWS = () => {
-      socket = new WebSocket('ws://localhost:8000/ws/team/core-engineering-id');
+      if (disposed) return;
+      socket = new WebSocket(getWebSocketUrl('core-engineering-id'));
       
       socket.onopen = () => {
         setWsConnected(true);
-        console.log("WebSocket connected to backend.");
       };
 
       socket.onmessage = (event) => {
-        const msg = JSON.parse(event.data);
-        if (msg.type === "SCORE_UPDATE") {
-          setTeamMembers(msg.team_members);
+        let msg: { type?: string; team_members?: TeamMember[] };
+        try {
+          msg = JSON.parse(event.data);
+        } catch (err) {
+          console.error('Invalid WebSocket payload:', err);
+          return;
+        }
+        if (msg.type === "SCORE_UPDATE" && msg.team_members) {
+          const members = msg.team_members;
+          setTeamMembers(members);
           
           // Compute averages dynamically
-          const scores = msg.team_members.map((m: any) => m.cl_score);
-          const avg = scores.length ? (scores.reduce((a: number, b: number) => a + b, 0) / scores.length).toFixed(1) : 0;
+          const scores = members.map((m) => m.cl_score);
+          const avg = scores.length ? (scores.reduce((a, b) => a + b, 0) / scores.length).toFixed(1) : '0';
           setAverageLoad(Number(avg));
-          setHighRiskUsers(msg.team_members.filter((m: any) => m.cl_score >= 80).map((m: any) => m.name));
+          setHighRiskUsers(members.filter((m) => m.cl_score >= 80).map((m) => m.name));
           
           // Re-fetch latest logs to show actions instantly in log view
-          fetch('http://localhost:8000/interventions/')
-            .then(res => res.json())
+          apiFetch('/interventions/')
+            .then(res => res.ok ? res.json() : Promise.reject(new Error(`HTTP ${res.status}`)))
             .then(data => setLogs(data.interventions || []))
             .catch(err => console.error(err));
         }
@@ -105,17 +117,22 @@ export default function Dashboard() {
 
       socket.onclose = () => {
         setWsConnected(false);
-        console.log("WebSocket disconnected. Reconnecting in 3s...");
-        setTimeout(connectWS, 3000);
+        if (!disposed) {
+          reconnectTimer = setTimeout(connectWS, 3000);
+        }
       };
 
       socket.onerror = () => {
-        socket.close();
+        socket?.close();
       };
     };
 
     connectWS();
-    return () => socket?.close();
+    return () => {
+      disposed = true;
+      if (reconnectTimer) clearTimeout(reconnectTimer);
+      socket?.close();
+    };
   }, []);
 
   // Update selected member data in real-time when WebSocket changes
@@ -130,7 +147,8 @@ export default function Dashboard() {
   const handleMondaySimulation = async () => {
     setIsSimulating(true);
     try {
-      const res = await fetch('http://localhost:8000/team/simulate', { method: 'POST' });
+      const res = await apiFetch('/team/simulate', { method: 'POST' });
+      if (!res.ok) throw new Error(`Simulation failed: ${res.status}`);
       const data = await res.json();
       console.log(data.message);
     } catch (err) {
@@ -151,12 +169,14 @@ export default function Dashboard() {
       }
       
       for (const m of criticalMembers) {
-        await fetch('http://localhost:8000/interventions/execute', {
+        const res = await apiFetch('/interventions/execute', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ person_id: m.id, mode: 'auto' })
         });
+        if (!res.ok) throw new Error(`Optimize failed for ${m.name}: ${res.status}`);
       }
+      await refreshData();
     } catch (err) {
       console.error(err);
     } finally {
@@ -167,13 +187,15 @@ export default function Dashboard() {
   // Trigger manual interventions
   const handleManualIntervention = async (personId: string, actionType: string) => {
     try {
-      const res = await fetch('http://localhost:8000/interventions/trigger', {
+      const res = await apiFetch('/interventions/trigger', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ user_id: personId, action: actionType })
       });
+      if (!res.ok) throw new Error(`Intervention failed: ${res.status}`);
       const data = await res.json();
       console.log(data.message);
+      await refreshData();
     } catch (err) {
       console.error(err);
     }
